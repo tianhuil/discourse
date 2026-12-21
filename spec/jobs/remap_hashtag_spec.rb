@@ -35,6 +35,44 @@ RSpec.describe Jobs::RemapHashtag do
     expect(post.reload.raw).to eq("See #help and #help:bucks.")
   end
 
+  it "leaves unresolved private child tokens untouched during a parent category rename batch" do
+    parent = Fabricate(:category, slug: "parent-open")
+    private_child =
+      Fabricate(
+        :private_category,
+        group: Fabricate(:group),
+        parent_category: parent,
+        slug: "team-child",
+      )
+    post = create_post(raw: "Check #parent-open and #parent-open:team-child.")
+
+    parent.update!(slug: "parent-renamed")
+    run(
+      [
+        { "type" => "category", "id" => parent.id, "old_ref" => "parent-open" },
+        { "type" => "category", "id" => private_child.id, "old_ref" => "parent-open:team-child" },
+      ],
+    )
+
+    expect(post.reload.raw).to eq("Check #parent-renamed and #parent-open:team-child.")
+  end
+
+  it "enqueues and remaps tag renames between distinct Unicode case-folded names" do
+    tag = Fabricate(:tag, name: "fussball")
+    post = create_post(raw: "Watch #fussball.")
+
+    expect_enqueued_with(
+      job: :remap_hashtag,
+      args: {
+        remaps: [{ type: "tag", id: tag.id, old_ref: "fussball" }],
+      },
+    ) { tag.update!(name: "fußball") }
+
+    run([tag_remap(tag, "fussball")])
+
+    expect(post.reload.raw).to eq("Watch #fußball.")
+  end
+
   it "uses the record's current reference, not the one it was enqueued with" do
     tag = Fabricate(:tag, name: "support")
     post = create_post(raw: "See #support for details.")

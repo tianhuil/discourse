@@ -282,27 +282,28 @@ RSpec.describe HashtagRemapper do
       expect(legacy_post.cooked).to include(%{data-type="tag"}, %{data-id="#{tag.id}"})
     end
 
-    it "keeps distinct Unicode tags separate while matching ASCII-mode category aliases" do
-      SiteSetting.slug_generation_method = "ascii"
+    it "keeps distinct Unicode tags separate when renaming" do
       eszett_tag = Fabricate(:tag, name: "fußball")
-      ss_tag = Fabricate(:tag, name: "fussball")
-      tag_post = create_post(raw: "Compare #fußball and #fussball::tag.")
+      Fabricate(:tag, name: "fussball")
+      post = create_post(raw: "Compare #fußball and #fussball::tag.")
 
       eszett_tag.update!(name: "sport")
       remap_tag(eszett_tag, "fußball")
 
-      expect(tag_post.reload.raw).to eq("Compare #sport and #fussball::tag.")
+      expect(post.reload.raw).to eq("Compare #sport and #fussball::tag.")
+    end
 
-      cat = Fabricate(:category, name: "Fussball", slug: "fussball")
+    it "matches ASCII-mode category aliases without rewriting competing tag refs" do
+      SiteSetting.slug_generation_method = "ascii"
+      category = Fabricate(:category, name: "Fussball", slug: "fussball")
       competing_tag = Fabricate(:tag, name: "fußball")
-      cat_post = create_post(raw: "Category #fussball and #fußball and #fußball::tag.")
-      expect(cat_post.cooked).to include(%{data-type="category"}, %{data-id="#{cat.id}"})
+      post = create_post(raw: "Category #fussball and #fußball and #fußball::tag.")
 
-      cat.update!(slug: "athletics")
-      remap(type: "category", record: cat, old_ref: "fussball", new_ref: "athletics")
+      category.update!(slug: "athletics")
+      remap(type: "category", record: category, old_ref: "fussball", new_ref: "athletics")
 
-      expect(cat_post.reload.raw).to eq("Category #athletics and #athletics and #fußball::tag.")
-      expect(cat_post.cooked).to include(%{data-id="#{competing_tag.id}"})
+      expect(post.reload.raw).to eq("Category #athletics and #athletics and #fußball::tag.")
+      expect(post.cooked).to include(%{data-id="#{competing_tag.id}"})
     end
 
     it "does not rewrite invalid uppercase type suffixes when renaming a tag" do
@@ -313,6 +314,60 @@ RSpec.describe HashtagRemapper do
       remap_tag(tag, "support")
 
       expect(post.reload.raw).to eq("Valid #advice::tag and invalid #support::TAG.")
+    end
+
+    it "does not rewrite a renamed private category in a public post" do
+      private_category = Fabricate(:private_category, group: Fabricate(:group), slug: "team-notes")
+      public_post = create_post(raw: "Mentions #team-notes and #team-notes::category.")
+
+      private_category.update!(slug: "team-archive")
+      remap(
+        type: "category",
+        record: private_category,
+        old_ref: "team-notes",
+        new_ref: "team-archive",
+      )
+
+      expect(public_post.reload.raw).to eq("Mentions #team-notes and #team-notes::category.")
+    end
+
+    it "rewrites a renamed private category inside a topic belonging to that category" do
+      admin = Fabricate(:admin)
+      private_category = Fabricate(:private_category, group: Fabricate(:group), slug: "team-notes")
+      private_post = create_post(user: admin, category: private_category, raw: "See #team-notes.")
+
+      private_category.update!(slug: "team-archive")
+      remap(
+        type: "category",
+        record: private_category,
+        old_ref: "team-notes",
+        new_ref: "team-archive",
+      )
+
+      expect(private_post.reload.raw).to eq("See #team-archive.")
+      expect(private_post.cooked).to include(%{data-id="#{private_category.id}"})
+    end
+
+    it "does not rewrite an unresolved suffixed reference to a hidden tag" do
+      hidden_tag = Fabricate(:tag, name: "internal-code")
+      Fabricate(:tag_group, permissions: { "staff" => 1 }, tags: [hidden_tag])
+      public_post = create_post(raw: "Mentions #internal-code::tag.")
+
+      hidden_tag.update!(name: "renamed-code")
+      remap_tag(hidden_tag, "internal-code")
+
+      expect(public_post.reload.raw).to eq("Mentions #internal-code::tag.")
+    end
+
+    it "disambiguates a bare tag rename using the destination audience" do
+      tag = Fabricate(:tag, name: "roadmap")
+      public_post = create_post(raw: "See #roadmap for updates.")
+
+      Fabricate(:private_category, group: Fabricate(:group), slug: "launch")
+      tag.update!(name: "launch")
+      remap_tag(tag, "roadmap")
+
+      expect(public_post.reload.raw).to eq("See #launch for updates.")
     end
   end
 
