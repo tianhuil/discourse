@@ -111,9 +111,7 @@ class ReviewableQueuedPost < Reviewable
     if result[:tags].present? && !result[:tags].is_a?(Array)
       raise Discourse::InvalidParameters.new(:tags)
     end
-    if result[:tags].is_a?(Array)
-      result[:tags] = result[:tags].map { |t| t.is_a?(Hash) ? t["name"] : t }
-    end
+    result[:tags] = extract_payload_tag_names(result[:tags]) if result[:tags].is_a?(Array)
     result
   end
 
@@ -128,6 +126,12 @@ class ReviewableQueuedPost < Reviewable
         reviewed_queued_post: true,
       )
     opts.merge!(guardian: Guardian.new(performed_by)) if performed_by.staff?
+
+    if !performed_by.staff? && topic_id.blank? && opts[:tags].present?
+      tag_errors, canonical_tags = authorize_queued_tags(performed_by, opts[:tags])
+      return create_result(:failure) { |result| result.errors = tag_errors } if tag_errors
+      opts[:tags] = canonical_tags
+    end
 
     creator = PostCreator.new(target_created_by, opts)
     created_post = creator.create
@@ -260,6 +264,91 @@ class ReviewableQueuedPost < Reviewable
   end
 
   private
+
+  def extract_payload_tag_names(raw_tags)
+    Array(raw_tags).filter_map do |tag|
+      name = tag.is_a?(Hash) ? (tag["name"] || tag[:name]) : tag
+      name if name.is_a?(String) && name.present?
+    end
+  end
+
+  def authorize_queued_tags(performed_by, current_tags)
+    current = DiscourseTagging.canonicalize_tag_names(current_tags)
+    return nil, current if current.empty?
+
+    payload_edits =
+      reviewable_histories
+        .where(reviewable_history_type: ReviewableHistory.types[:edited])
+        .includes(:created_by)
+        .order(:id)
+        .select { |history| history.edited&.key?("payload") }
+
+    author_baseline =
+      if (first_edit = payload_edits.first)
+        DiscourseTagging.canonicalize_tag_names(
+          extract_payload_tag_names(first_edit.edited.dig("payload", 0, "tags")),
+        )
+      else
+        current
+      end
+
+    staff_added =
+      payload_edits.each_with_object(Set.new) do |history, added|
+        before_lower =
+          DiscourseTagging
+            .canonicalize_tag_names(
+              extract_payload_tag_names(history.edited.dig("payload", 0, "tags")),
+            )
+            .map(&:downcase)
+            .to_set
+        after_lower =
+          DiscourseTagging
+            .canonicalize_tag_names(
+              extract_payload_tag_names(history.edited.dig("payload", 1, "tags")),
+            )
+            .map(&:downcase)
+            .to_set
+        added.keep_if { |name| after_lower.include?(name) }
+        if history.created_by&.staff?
+          after_lower.each { |name| added << name if before_lower.exclude?(name) }
+        end
+      end
+
+    author_lower = author_baseline.map(&:downcase).to_set
+    author_tags =
+      current.select do |name|
+        author_lower.include?(name.downcase) && !staff_added.include?(name.downcase)
+      end
+    reviewer_tags =
+      current.reject do |name|
+        author_lower.include?(name.downcase) || staff_added.include?(name.downcase)
+      end
+
+    preview_topic = Topic.new(category: category, user: target_created_by)
+    if author_tags.present? &&
+         !DiscourseTagging.validate_tag_permissions(
+           target_created_by.guardian,
+           preview_topic,
+           category,
+           author_tags,
+           present_tag_names: current,
+         )
+      return preview_topic.errors, current
+    end
+
+    if reviewer_tags.present? &&
+         !DiscourseTagging.validate_tag_permissions(
+           performed_by.guardian,
+           preview_topic,
+           category,
+           reviewer_tags,
+           present_tag_names: current,
+         )
+      return preview_topic.errors, current
+    end
+
+    [nil, current]
+  end
 
   def build_approve_action(actions, consistent_answers:)
     return if approved?

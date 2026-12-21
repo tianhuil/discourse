@@ -185,6 +185,93 @@ module DiscourseTagging
     true
   end
 
+  def self.canonicalize_tag_names(raw_names)
+    names = Array(raw_names).filter_map { |name| name if name.is_a?(String) && name.present? }
+    return [] if names.empty?
+
+    existing_by_lower =
+      Tag.where_name(names).includes(:target_tag).index_by { |tag| tag.name.downcase }
+
+    cleaned_fallbacks =
+      names.filter_map do |name|
+        next if existing_by_lower.key?(name.downcase)
+        clean_tag(name).presence
+      end
+
+    if cleaned_fallbacks.present?
+      Tag
+        .where_name(cleaned_fallbacks)
+        .includes(:target_tag)
+        .each { |tag| existing_by_lower[tag.name.downcase] ||= tag }
+    end
+
+    names
+      .filter_map do |name|
+        key = name.downcase
+        tag = existing_by_lower[key]
+        if tag
+          tag.target_tag&.name || tag.name
+        elsif (cleaned = clean_tag(name).presence)
+          cleaned_tag = existing_by_lower[cleaned.downcase]
+          cleaned_tag ? (cleaned_tag.target_tag&.name || cleaned_tag.name) : cleaned
+        end
+      end
+      .uniq(&:downcase)
+  end
+
+  def self.validate_tag_permissions(guardian, model, category, raw_tags, present_tag_names: [])
+    canonical = canonicalize_tag_names(raw_tags)
+    return true if canonical.empty?
+
+    if !guardian.can_tag?(model)
+      model.errors.add(:base, I18n.t("tags.user_not_permitted"))
+      return false
+    end
+
+    existing_by_lower = Tag.where_name(canonical).index_by { |tag| tag.name.downcase }
+    if !guardian.can_create_tag? && canonical.any? { |name| !existing_by_lower.key?(name.downcase) }
+      model.errors.add(:base, I18n.t("tags.forbidden.invalid", count: canonical.size))
+      return false
+    end
+
+    existing_tags = existing_by_lower.values
+    if existing_tags.present? && !guardian.is_admin?
+      visible_ids = visible_tags(guardian).where(id: existing_tags.map(&:id)).pluck(:id).to_set
+      readonly = readonly_tag_names(guardian)
+      readonly -= permitted_tag_names(guardian) if readonly.present?
+      if existing_tags.any? { |tag| visible_ids.exclude?(tag.id) || readonly.include?(tag.name) }
+        model.errors.add(:base, I18n.t("tags.forbidden.invalid", count: canonical.size))
+        return false
+      end
+
+      all_present_ids =
+        (existing_tags.map(&:id) + Tag.where_name(present_tag_names).pluck(:id)).uniq
+      parent_map = missing_tag_parents(all_present_ids, category:).slice(*existing_tags.map(&:id))
+      if parent_map.present?
+        parent_ids = parent_map.values.flatten.uniq
+        parent_tags = Tag.where(id: parent_ids).to_a
+        visible_parent_ids = visible_tags(guardian).where(id: parent_ids).pluck(:id).to_set
+        parent_restricted = restricted_category_ids_by_tag_name(parent_tags.map(&:name))
+        allowed_parent_ids =
+          parent_tags.filter_map do |tag|
+            next if visible_parent_ids.exclude?(tag.id) || readonly.include?(tag.name)
+            if parent_restricted.key?(tag.name) &&
+                 (category.blank? || !parent_restricted[tag.name].include?(category.id))
+              next
+            end
+            tag.id
+          end
+
+        if (parent_ids - allowed_parent_ids).any?
+          model.errors.add(:base, I18n.t("tags.forbidden.invalid", count: canonical.size))
+          return false
+        end
+      end
+    end
+
+    validate_category_restricted_tags(guardian, model, category, canonical)
+  end
+
   def self.validate_one_tag_from_group_per_topic(guardian, model, category, tags = [])
     tags_cant_be_used = filter_tags_violating_one_tag_from_group_per_topic(guardian, category, tags)
 

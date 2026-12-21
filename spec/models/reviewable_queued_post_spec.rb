@@ -1027,5 +1027,208 @@ RSpec.describe ReviewableQueuedPost, type: :model do
         )
       end
     end
+
+    context "with a non-staff category moderator editing tags before approval" do
+      fab!(:author_group, :group)
+      fab!(:mod_group, :group)
+      fab!(:author) { Fabricate(:user, refresh_auto_groups: true) }
+      fab!(:cat_mod) { Fabricate(:user, trust_level: TrustLevel[3], refresh_auto_groups: true) }
+      fab!(:cat_mod_category, :category)
+      fab!(:public_tag) { Fabricate(:tag, name: "queue-public") }
+      fab!(:author_only_tag) { Fabricate(:tag, name: "queue-author-only") }
+      fab!(:mod_only_tag) { Fabricate(:tag, name: "queue-mod-only") }
+      fab!(:staff_only_tag) { Fabricate(:tag, name: "queue-staff-only") }
+
+      before do
+        SiteSetting.tagging_enabled = true
+        SiteSetting.tag_topic_allowed_groups = Group::AUTO_GROUPS[:trust_level_0]
+        SiteSetting.enable_category_group_moderation = true
+        author_group.add(author)
+        mod_group.add(cat_mod)
+        Fabricate(:category_moderation_group, category: cat_mod_category, group: mod_group)
+        Fabricate(
+          :tag_group,
+          tags: [author_only_tag],
+          permissions: {
+            author_group.name => :full,
+            "everyone" => :readonly,
+          },
+        )
+        Fabricate(
+          :tag_group,
+          tags: [mod_only_tag],
+          permissions: {
+            mod_group.name => :full,
+            "everyone" => :readonly,
+          },
+        )
+        Fabricate(:tag_group, tags: [staff_only_tag], permissions: { "staff" => :full })
+      end
+
+      def build_queued_topic(tags: [], creator: author)
+        Fabricate(
+          :reviewable_queued_post_topic,
+          created_by: creator,
+          target_created_by: creator,
+          category: cat_mod_category,
+          payload: {
+            "raw" => "Queued topic body with enough length",
+            "title" => "Queued topic title",
+            "tags" => tags,
+          },
+        )
+      end
+
+      it "refuses approval when the moderator adds an author-only tag" do
+        queued = build_queued_topic
+        queued.update_fields({ payload: { "tags" => [author_only_tag.name] } }, cat_mod)
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(false)
+        expect(result.errors.full_messages).to include(I18n.t("tags.forbidden.invalid", count: 1))
+      end
+
+      it "refuses approval when the moderator adds a hidden staff tag or its synonym" do
+        staff_synonym = Fabricate(:tag, name: "queue-staff-syn", target_tag: staff_only_tag)
+        queued = build_queued_topic
+        queued.update_fields({ payload: { "tags" => ["#{staff_synonym.name}!"] } }, cat_mod)
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(false)
+        expect(result.errors.full_messages.join).not_to include(staff_only_tag.name)
+      end
+
+      it "refuses approval when the moderator adds a restricted tag longer than max_tag_length" do
+        long_restricted_tag = Fabricate(:tag, name: "author-restricted-long-tag")
+        Fabricate(
+          :tag_group,
+          tags: [long_restricted_tag],
+          permissions: {
+            author_group.name => :full,
+            "everyone" => :readonly,
+          },
+        )
+        queued = build_queued_topic
+        queued.update_fields({ payload: { "tags" => [long_restricted_tag.name] } }, cat_mod)
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(false)
+      end
+
+      it "refuses approval when the moderator adds a child tag whose mandatory parent is restricted" do
+        child_tag = Fabricate(:tag, name: "child-public")
+        Fabricate(:tag_group, tags: [child_tag], parent_tag_id: staff_only_tag.id)
+        queued = build_queued_topic
+        queued.update_fields({ payload: { "tags" => [child_tag.name] } }, cat_mod)
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(false)
+        expect(result.errors.full_messages.join).not_to include(staff_only_tag.name)
+      end
+
+      it "refuses approval when a non-creating moderator adds a new tag" do
+        SiteSetting.create_tag_allowed_groups = Group::AUTO_GROUPS[:staff]
+        queued = build_queued_topic
+        queued.update_fields({ payload: { "tags" => ["brand-new-tag"] } }, cat_mod)
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(false)
+      end
+
+      it "allows a moderator to add a public tag when the author cannot tag topics" do
+        SiteSetting.tag_topic_allowed_groups = Group::AUTO_GROUPS[:trust_level_1]
+        tl0_author = Fabricate(:user, trust_level: TrustLevel[0], refresh_auto_groups: true)
+        queued = build_queued_topic(creator: tl0_author)
+        queued.update_fields({ payload: { "tags" => [public_tag.name] } }, cat_mod)
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(true)
+        expect(result.created_post.topic.tags).to contain_exactly(public_tag)
+      end
+
+      it "allows a moderator to add a moderator-permitted tag the author cannot use" do
+        queued = build_queued_topic(tags: [author_only_tag.name])
+        queued.update_fields(
+          { payload: { "tags" => [author_only_tag.name, mod_only_tag.name] } },
+          cat_mod,
+        )
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(true)
+        expect(result.created_post.topic.tags).to contain_exactly(author_only_tag, mod_only_tag)
+      end
+
+      it "preserves author-permitted tags when adding a permitted tag under minimum_required_tags" do
+        cat_mod_category.update!(minimum_required_tags: 2)
+        extra_public_tag = Fabricate(:tag, name: "extra-pub")
+        queued = build_queued_topic(tags: [author_only_tag.name, extra_public_tag.name])
+        queued.update_fields(
+          { payload: { "tags" => [author_only_tag.name, extra_public_tag.name, public_tag.name] } },
+          cat_mod,
+        )
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(true)
+        expect(result.created_post.topic.tags).to contain_exactly(
+          author_only_tag,
+          extra_public_tag,
+          public_tag,
+        )
+      end
+
+      it "allows a staff moderator to approve an unchanged author-only tag under minimum_required_tags" do
+        cat_mod_category.update!(minimum_required_tags: 2)
+        site_moderator = Fabricate(:moderator)
+        queued = build_queued_topic(tags: [author_only_tag.name])
+
+        result = queued.perform(site_moderator, :approve_post)
+        expect(result.success?).to eq(true)
+        expect(result.created_post.topic.tags).to contain_exactly(author_only_tag)
+      end
+
+      it "preserves staff-added tags unless removed before a moderator re-adds them" do
+        staff = Fabricate(:admin)
+        queued = build_queued_topic
+        queued.update_fields({ payload: { "tags" => [staff_only_tag.name] } }, cat_mod)
+        queued.update_fields({ payload: { "title" => "Updated queued title" } }, staff)
+
+        result = queued.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(false)
+
+        removed_then_readded = build_queued_topic
+        removed_then_readded.update_fields({ payload: { "tags" => [staff_only_tag.name] } }, staff)
+        removed_then_readded.update_fields({ payload: { "tags" => [] } }, staff)
+        removed_then_readded.update_fields(
+          { payload: { "tags" => [staff_only_tag.name] } },
+          cat_mod,
+        )
+        expect(removed_then_readded.perform(cat_mod, :approve_post).success?).to eq(false)
+
+        staff_tagged = build_queued_topic
+        staff_tagged.update_fields({ payload: { "tags" => [staff_only_tag.name] } }, staff)
+        result = staff_tagged.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(true)
+        expect(result.created_post.topic.tags).to contain_exactly(staff_only_tag)
+      end
+
+      it "does not block queued reply approvals when payload includes tags" do
+        existing_topic = Fabricate(:topic, category: cat_mod_category)
+        queued_reply =
+          Fabricate(
+            :reviewable_queued_post,
+            created_by: author,
+            target_created_by: author,
+            category: cat_mod_category,
+            topic: existing_topic,
+            payload: {
+              "raw" => "Queued reply body with enough length",
+              "tags" => [staff_only_tag.name],
+            },
+          )
+
+        result = queued_reply.perform(cat_mod, :approve_post)
+        expect(result.success?).to eq(true)
+      end
+    end
   end
 end

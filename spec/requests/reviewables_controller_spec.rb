@@ -2356,5 +2356,104 @@ RSpec.describe ReviewablesController do
         expect(pm_post.reload.trashed?).to eq(false)
       end
     end
+
+    context "when a category moderator edits queued post tags before approval" do
+      fab!(:moderated_category, :category)
+      fab!(:author, :user)
+      fab!(:category_moderator) do
+        Fabricate(:user, trust_level: TrustLevel[3], refresh_auto_groups: true)
+      end
+      fab!(:author_group, :group)
+      fab!(:mod_group, :group)
+      fab!(:author_only_tag) { Fabricate(:tag, name: "req-author-tag") }
+      fab!(:public_tag) { Fabricate(:tag, name: "req-public-tag") }
+
+      before do
+        SiteSetting.tagging_enabled = true
+        SiteSetting.tag_topic_allowed_groups = Group::AUTO_GROUPS[:trust_level_0]
+        SiteSetting.enable_category_group_moderation = true
+        author_group.add(author)
+        mod_group.add(category_moderator)
+        Fabricate(:category_moderation_group, category: moderated_category, group: mod_group)
+        Fabricate(
+          :tag_group,
+          tags: [author_only_tag],
+          permissions: {
+            author_group.name => :full,
+            "everyone" => :readonly,
+          },
+        )
+      end
+
+      it "rejects approval when the moderator submits a disallowed tag object via update" do
+        queued =
+          Fabricate(
+            :reviewable_queued_post_topic,
+            created_by: author,
+            target_created_by: author,
+            category: moderated_category,
+            payload: {
+              "raw" => "Queued topic body with enough length",
+              "title" => "Queued topic title",
+              "tags" => [],
+            },
+          )
+
+        sign_in(category_moderator)
+
+        put "/review/#{queued.id}.json",
+            params: {
+              version: queued.version,
+              reviewable: {
+                payload: {
+                  tags: [{ id: author_only_tag.id, name: author_only_tag.name }],
+                },
+              },
+            }
+        expect(response.status).to eq(200)
+
+        put "/review/#{queued.id}/perform/approve_post.json",
+            params: {
+              version: queued.reload.version,
+            }
+        expect(response.status).to eq(422)
+        expect(queued.reload).to be_pending
+      end
+
+      it "ignores nameless tag objects without crashing on approval" do
+        queued =
+          Fabricate(
+            :reviewable_queued_post_topic,
+            created_by: author,
+            target_created_by: author,
+            category: moderated_category,
+            payload: {
+              "raw" => "Queued topic body with enough length",
+              "title" => "Queued topic title",
+              "tags" => [],
+            },
+          )
+
+        sign_in(category_moderator)
+
+        put "/review/#{queued.id}.json",
+            params: {
+              version: queued.version,
+              reviewable: {
+                payload: {
+                  tags: [{ id: author_only_tag.id }, { id: public_tag.id, name: public_tag.name }],
+                },
+              },
+            }
+        expect(response.status).to eq(200)
+
+        put "/review/#{queued.id}/perform/approve_post.json",
+            params: {
+              version: queued.reload.version,
+            }
+        expect(response.status).to eq(200)
+        expect(queued.reload.target.topic.tags).to contain_exactly(public_tag)
+      end
+    end
   end
 end
