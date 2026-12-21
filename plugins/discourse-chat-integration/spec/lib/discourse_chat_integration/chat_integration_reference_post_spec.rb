@@ -58,6 +58,7 @@ RSpec.describe DiscourseChatIntegration::ChatIntegrationReferencePost do
 
   describe "when creating when topic tags change" do
     before do
+      %w[tag1 tag2 tag3 tag4].each { |name| Fabricate(:tag, name:) }
       context["kind"] = DiscourseAutomation::Triggers::TOPIC_TAGS_CHANGED
       context["added_tags"] = %w[tag1 tag2]
       context["removed_tags"] = %w[tag3 tag4]
@@ -88,7 +89,50 @@ RSpec.describe DiscourseChatIntegration::ChatIntegrationReferencePost do
             "removed_tags" => context["removed_tags"],
           },
         )
-      expect(post.excerpt).to eq("Added #tag1, #tag2 and removed #tag3, #tag4")
+      excerpt = post.excerpt
+      %w[tag1 tag2 tag3 tag4].each do |name|
+        expect(excerpt).to have_tag("a.hashtag-cooked", with: { "data-slug" => name })
+      end
+    end
+
+    it "omits hidden tags from .raw and returns blank when only hidden tags changed" do
+      SiteSetting.tagging_enabled = true
+      SiteSetting.chat_integration_discourse_username = Fabricate(:user).username
+      staff_group = Fabricate(:group)
+      visible_tag = Fabricate(:tag, name: "ref-visible-tag")
+      hidden_tag = Fabricate(:tag, name: "ref-hidden-tag")
+      Fabricate(
+        :tag_group,
+        tags: [hidden_tag],
+        permissions: {
+          staff_group.name => TagGroupPermission.permission_types[:full],
+        },
+      )
+
+      ref_post =
+        described_class.new(
+          user: Fabricate(:admin),
+          topic: context["topic"],
+          kind: context["kind"],
+          context: {
+            "added_tags" => [visible_tag.name, hidden_tag.name],
+            "removed_tags" => [],
+          },
+        )
+      expect(ref_post.raw).to include(visible_tag.name)
+      expect(ref_post.raw).not_to include(hidden_tag.name)
+
+      hidden_only_ref_post =
+        described_class.new(
+          user: Fabricate(:admin),
+          topic: context["topic"],
+          kind: context["kind"],
+          context: {
+            "added_tags" => [hidden_tag.name],
+            "removed_tags" => [],
+          },
+        )
+      expect(hidden_only_ref_post.raw).to be_blank
     end
 
     it "has a working .full_url" do

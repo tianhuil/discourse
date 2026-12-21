@@ -117,6 +117,29 @@ class ReviewableQueuedPost < Reviewable
     result
   end
 
+  def visible_payload_tags(guardian)
+    tags = payload&.[]("tags")
+    return tags if !tags.is_a?(Array) || tags.empty? || guardian&.is_admin?
+
+    hidden_ids = DiscourseTagging.hidden_tags(guardian).pluck(:id)
+    return tags if hidden_ids.empty?
+
+    blocked = Tag.where(id: hidden_ids).or(Tag.where(target_tag_id: hidden_ids)).pluck(:id, :name)
+    blocked_ids = blocked.map(&:first).to_set
+    blocked_names = blocked.map { |_, name| name.downcase }.to_set
+
+    tags.reject do |entry|
+      if entry.is_a?(Hash)
+        id = (entry["id"] || entry[:id]).to_i
+        name = (entry["name"] || entry[:name])&.to_s
+        (id > 0 && blocked_ids.include?(id)) ||
+          (name.present? && blocked_names.include?(name.downcase))
+      elsif entry.is_a?(String)
+        blocked_names.include?(entry.downcase)
+      end
+    end
+  end
+
   def perform_approve_post(performed_by, args)
     created_post = nil
     opts =

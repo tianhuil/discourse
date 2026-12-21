@@ -108,4 +108,54 @@ RSpec.describe ReviewableQueuedPostSerializer do
       expect(payload["raw_email"]).to eq("store_me")
     end
   end
+
+  describe "#attributes" do
+    fab!(:reviewer, :user)
+    fab!(:staff_group, :group)
+    fab!(:visible_tag) { Fabricate(:tag, name: "qp-visible-tag") }
+    fab!(:hidden_tag) { Fabricate(:tag, name: "qp-hidden-tag") }
+    fab!(:hidden_synonym) { Fabricate(:tag, name: "qp-hidden-syn", target_tag: hidden_tag) }
+    fab!(:hidden_tag_group) do
+      Fabricate(
+        :tag_group,
+        tags: [hidden_tag],
+        permissions: {
+          staff_group.name => TagGroupPermission.permission_types[:full],
+        },
+      )
+    end
+    fab!(:reviewable, :reviewable_queued_post_topic)
+
+    before do
+      reviewable.payload["tags"] = [
+        visible_tag.name,
+        hidden_tag.name,
+        hidden_synonym.name,
+        "brand-new-proposed-tag",
+      ]
+    end
+
+    it "strips hidden tags and synonyms of hidden tags for non-admin reviewers while keeping visible and new tags" do
+      json = described_class.new(reviewable, scope: Guardian.new(reviewer), root: nil).as_json
+      expect(json[:payload]["tags"]).to eq([visible_tag.name, "brand-new-proposed-tag"])
+    end
+
+    it "handles hash tag objects without crashing and strips hidden tag objects" do
+      reviewable.payload["tags"] = [
+        { "id" => visible_tag.id, "name" => visible_tag.name },
+        { "id" => hidden_tag.id, "name" => hidden_tag.name },
+        { "id" => hidden_synonym.id, "name" => hidden_synonym.name },
+      ]
+
+      json = described_class.new(reviewable, scope: Guardian.new(reviewer), root: nil).as_json
+      expect(json[:payload]["tags"]).to eq([{ "id" => visible_tag.id, "name" => visible_tag.name }])
+    end
+
+    it "keeps all payload tags for admins" do
+      json = described_class.new(reviewable, scope: Guardian.new(admin), root: nil).as_json
+      expect(json[:payload]["tags"]).to eq(
+        [visible_tag.name, hidden_tag.name, hidden_synonym.name, "brand-new-proposed-tag"],
+      )
+    end
+  end
 end
