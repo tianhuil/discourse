@@ -1760,13 +1760,10 @@ id:
       empty: "Tidak ada pemberitahuan."
       post_approved: "Tulisan Anda telah disetujui"
       watching_first_post_label: "Topik Baru"
-      liked_many:
-        other: "<span class='multi-user'>%{username} dan %{count} lainnya</span> %{description}"
       liked_by_multiple_users:
         other: "%{username} dan %{count} lainnya"
       liked_consolidated_description:
         other: "menyukai %{count} dari tulisan Anda"
-      invitee_accepted: "<span>%{username}</span> menerima undangan Anda"
       granted_badge: "Mendapatkan &#39;%{description}&#39;"
       admin_problems: "Saran baru di dasbor situs Anda"
       dismiss_confirmation:

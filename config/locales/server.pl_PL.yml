@@ -965,9 +965,16 @@ pl_PL:
   removed_direct_reply_full_quotes: "Automatycznie usunięto cytowanie całości poprzedzającego wpisu."
   watched_words_auto_tag: "Automatycznie otagowany wątek"
   create_pm_on_existing_topic: "Przepraszamy, nie możesz utworzyć PM na istniejący temat."
+  slow_mode_enabled: "Ten temat jest w trybie spowolnionym. Możesz ponownie opublikować wpis w %{time}."
   slow_mode:
+    invalid_groups: "Nie znaleziono jednej lub więcej wybranych grup."
+    staff_only_groups: "Tryb powolny w tym temacie jest ograniczony do grup, których nie widzisz. Poproś administratora o zmianę."
     restricted_groups: "Tylko członkowie %{groups} mogą odpowiadać, gdy włączony jest tryb powolny."
     restricted_certain_groups: "Tylko niektóre grupy mogą odpowiadać, gdy włączony jest tryb powolny."
+    groups_list:
+      words_connector: ", "
+      two_words_connector: " lub "
+      last_word_connector: " lub "
   just_posted_that: "jest zbyt podobne do tego co umieściłeś/łaś niedawno"
   invalid_characters: "zawiera niepoprawne znaki"
   is_invalid: "wygląda niejasno, czy to cała wypowiedź?"
@@ -1168,6 +1175,7 @@ pl_PL:
               unable_to_update: "Wystąpił błąd przy aktualizacji tego tematu."
               unable_to_tag: "Wystąpił błąd podczas tagowania tematu."
               unable_to_unlist: "Przepraszamy, nie możesz utworzyć zastrzeżonego tematu."
+              featured_links_disabled: "Polecane linki są na tej stronie wyłączone."
             featured_link:
               invalid: "Link jest nieprawidłowy, powinien zawierać http:// lub https://."
               not_allowed: "nie jest dozwolony w tej kategorii."

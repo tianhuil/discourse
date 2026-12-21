@@ -1067,6 +1067,7 @@ pt_BR:
               unable_to_update: "Houve um erro ao atualizar esse tópico."
               unable_to_tag: "Houve um erro ao etiquetar o tópico."
               unable_to_unlist: "Desculpe, você não pode criar um tópico não listado."
+              featured_links_disabled: "Links em destaque estão desativados neste site."
             featured_link:
               invalid: "é inválida. A URL deve conter http:// ou https://."
               not_allowed: "não é permitido nesta categoria."

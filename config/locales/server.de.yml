@@ -1067,6 +1067,7 @@ de:
               unable_to_update: "Beim Aktualisieren dieses Themas ist ein Fehler aufgetreten."
               unable_to_tag: "Beim Versehen des Themas mit einem Schlagwort ist ein Fehler aufgetreten."
               unable_to_unlist: "Du kannst kein unsichtbares Thema erstellen."
+              featured_links_disabled: "Hervorgehobene Links sind auf dieser Website deaktiviert."
             featured_link:
               invalid: "ist ungültig. URL sollte http:// oder https:// enthalten."
               not_allowed: "ist in dieser Kategorie nicht zulässig."

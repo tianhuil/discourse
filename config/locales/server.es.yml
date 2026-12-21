@@ -1067,6 +1067,7 @@ es:
               unable_to_update: "Hubo un error actualizando ese tema."
               unable_to_tag: "Hubo un error al etiquetar el tema."
               unable_to_unlist: "Lo sentimos, no puedes crear un tema no listado."
+              featured_links_disabled: "Los enlaces destacados están desactivados en este sitio."
             featured_link:
               invalid: "no es válido. La URL debería incluir http:// o https://."
               not_allowed: "no está permitido en esta categoría."

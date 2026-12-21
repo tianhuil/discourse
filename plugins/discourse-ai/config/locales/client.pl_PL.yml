@@ -893,6 +893,7 @@ pl_PL:
         cached_results_notice: "Wyświetlanie wyników z pamięci podręcznej z %{relative_time}."
         model_progress:
           loading: "Ładowanie postępu tłumaczenia"
+          timeout: "Tłumaczenie trwa dłużej niż oczekiwano. Spróbuj ponownie."
           overview_label: "Postęp tłumaczenia według typu treści"
           detail:
             loading: "Ładowanie szczegółów %{target}..."

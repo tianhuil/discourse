@@ -867,6 +867,7 @@ de:
         cached_results_notice: "Zeigt zwischengespeicherte Ergebnisse von %{relative_time}."
         model_progress:
           loading: "Übersetzungsfortschritt wird geladen"
+          timeout: "Der Übersetzungsfortschritt braucht länger als erwartet. Versuche es erneut."
           overview_label: "Übersetzungsfortschritt nach Inhaltstyp"
           detail:
             loading: "Details zu %{target} werden geladen..."

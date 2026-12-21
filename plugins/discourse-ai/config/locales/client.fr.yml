@@ -867,6 +867,7 @@ fr:
         cached_results_notice: "Affichage des résultats mis en cache datant de %{relative_time}."
         model_progress:
           loading: "Chargement de la progression de la traduction"
+          timeout: "La progression de la traduction prend plus de temps que prévu. Réessayez."
           overview_label: "Progression de la traduction par type de contenu"
           detail:
             loading: "Chargement des détails de %{target}..."

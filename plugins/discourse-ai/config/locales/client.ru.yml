@@ -893,6 +893,7 @@ ru:
         cached_results_notice: "Отображение кэшированных результатов из %{relative_time}."
         model_progress:
           loading: "Загрузка хода перевода"
+          timeout: "Перевод выполняется дольше, чем ожидалось. Повторите попытку."
           overview_label: "Ход перевода по типам контента"
           detail:
             loading: "Загрузка подробностей: %{target}…"
