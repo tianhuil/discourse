@@ -676,6 +676,46 @@ RSpec.describe GroupsController do
         )
       end
     end
+
+    context "with hidden tag notification defaults" do
+      fab!(:owner, :user)
+      fab!(:staff_group, :group)
+      fab!(:visible_tag) { Fabricate(:tag, name: "group-show-visible-tag") }
+      fab!(:hidden_tag) { Fabricate(:tag, name: "group-show-hidden-tag") }
+      fab!(:hidden_tag_group) do
+        Fabricate(
+          :tag_group,
+          tags: [hidden_tag],
+          permissions: {
+            staff_group.name => TagGroupPermission.permission_types[:full],
+          },
+        )
+      end
+
+      before do
+        SiteSetting.tagging_enabled = true
+        group.add_owner(owner)
+        GroupTagNotificationDefault.batch_set(group, :watching, [visible_tag.name, hidden_tag.name])
+      end
+
+      it "hides inaccessible tag defaults from group owners and exposes them to admins" do
+        sign_in(owner)
+
+        get "/groups/#{group.name}.json"
+        expect(response.status).to eq(200)
+        expect(response.parsed_body.dig("group", "watching_tags").map { |tag| tag["name"] }).to eq(
+          [visible_tag.name],
+        )
+
+        sign_in(admin)
+
+        get "/groups/#{group.name}.json"
+        expect(response.status).to eq(200)
+        expect(
+          response.parsed_body.dig("group", "watching_tags").map { |tag| tag["name"] },
+        ).to contain_exactly(visible_tag.name, hidden_tag.name)
+      end
+    end
   end
 
   describe "#mentions" do
@@ -2267,6 +2307,69 @@ RSpec.describe GroupsController do
         put "/groups/#{group.id}.json", params: { group: { name: "testing" } }
 
         expect(response.status).to eq(403)
+      end
+    end
+
+    context "with hidden tag notification defaults" do
+      fab!(:owner, :user)
+      fab!(:member, :user)
+      fab!(:staff_group, :group)
+      fab!(:visible_tag) { Fabricate(:tag, name: "group-visible-tag") }
+      fab!(:hidden_tag) { Fabricate(:tag, name: "group-hidden-tag") }
+      fab!(:hidden_synonym) { Fabricate(:tag, name: "group-hidden-syn", target_tag: hidden_tag) }
+      fab!(:hidden_tag_group) do
+        Fabricate(
+          :tag_group,
+          tags: [hidden_tag],
+          permissions: {
+            staff_group.name => TagGroupPermission.permission_types[:full],
+          },
+        )
+      end
+
+      before do
+        SiteSetting.tagging_enabled = true
+        group.add_owner(owner)
+        group.add(member)
+        GroupTagNotificationDefault.batch_set(group, :watching, [visible_tag.name, hidden_tag.name])
+        TagUser.change(member.id, hidden_tag.id, TagUser.notification_levels[:watching])
+      end
+
+      it "preserves inaccessible tag defaults for group owners and avoids conflict oracles" do
+        sign_in(owner)
+
+        put "/groups/#{group.id}.json",
+            params: {
+              group: {
+                watching_tags: [visible_tag.name],
+                tracking_tags: [hidden_tag.name, hidden_synonym.name],
+                muted_tags: [hidden_tag.name],
+              },
+              update_existing_users: "true",
+            }
+        expect(response.status).to eq(200)
+        expect(
+          GroupTagNotificationDefault.lookup(group, :watching).pluck(:tag_id),
+        ).to contain_exactly(visible_tag.id, hidden_tag.id)
+        expect(GroupTagNotificationDefault.lookup(group, :tracking)).to be_empty
+        expect(GroupTagNotificationDefault.lookup(group, :muted)).to be_empty
+        expect(TagUser.lookup(member, :watching).pluck(:tag_id)).to include(hidden_tag.id)
+      end
+
+      it "allows admins to update hidden tag defaults" do
+        sign_in(admin)
+
+        put "/groups/#{group.id}.json",
+            params: {
+              group: {
+                watching_tags: [visible_tag.name],
+              },
+              update_existing_users: "false",
+            }
+        expect(response.status).to eq(200)
+        expect(GroupTagNotificationDefault.lookup(group, :watching).pluck(:tag_id)).to eq(
+          [visible_tag.id],
+        )
       end
     end
   end
