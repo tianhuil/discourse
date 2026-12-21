@@ -358,7 +358,7 @@ class Tag < ActiveRecord::Base
 
   def enqueue_tag_hashtag_remap
     old_ref = name_before_last_save
-    return if old_ref.blank? || old_ref.casecmp?(name)
+    return if old_ref.blank?
 
     HashtagRemapper.enqueue([{ type: TagHashtagDataSource.type, id:, old_ref: }])
   end

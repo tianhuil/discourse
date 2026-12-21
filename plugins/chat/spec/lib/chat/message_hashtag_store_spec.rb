@@ -49,6 +49,14 @@ RSpec.describe Chat::MessageHashtagStore do
       expect_not_enqueued_with(job: :remap_hashtag) { channel.update!(description: "hello") }
     end
 
+    it "does not enqueue a remap for a direct message channel" do
+      direct_message_channel = Fabricate(:direct_message_channel, slug: "private-dm")
+
+      expect_not_enqueued_with(job: :remap_hashtag) do
+        direct_message_channel.update!(slug: "renamed-dm")
+      end
+    end
+
     it "does not rewrite anything to the tombstone slug when a channel is trashed" do
       post = create_post(raw: "See #support for details.")
 
@@ -107,6 +115,55 @@ RSpec.describe Chat::MessageHashtagStore do
       remap_channel("support")
 
       expect(post.reload.raw).to eq("See #help for details.")
+    end
+
+    it "rewrites a valid lowercase channel reference even when an unresolved uppercase spelling is present" do
+      post = create_post(raw: "See #support::channel and #SUPPORT::channel.")
+
+      expect(post.cooked).to include(%{data-type="channel"}, %{data-id="#{channel.id}"})
+      expect(post.cooked).to include(%{<span class="hashtag-raw">#SUPPORT::channel</span>})
+
+      channel.update!(slug: "help")
+      remap_channel("support")
+
+      expect(post.reload.raw).to eq("See #help::channel and #SUPPORT::channel.")
+    end
+
+    it "does not rewrite a restricted channel reference in a public post or public chat channel" do
+      group = Fabricate(:group)
+      private_category = Fabricate(:private_category, group:)
+      private_channel = Fabricate(:category_channel, chatable: private_category, slug: "vault")
+      member = Fabricate(:user, groups: [group], refresh_auto_groups: true)
+
+      public_post = create_post(user: member, raw: "Guess #vault here.")
+      public_message =
+        Fabricate(:chat_message, chat_channel: channel, user: member, message: "Guess #vault here.")
+      private_message =
+        Fabricate(
+          :chat_message,
+          chat_channel: private_channel,
+          user: member,
+          message: "See #vault here.",
+        )
+
+      expect(private_message.cooked).to include(
+        %{data-type="channel"},
+        %{data-id="#{private_channel.id}"},
+      )
+      expect(public_post.cooked).not_to include(%{data-id="#{private_channel.id}"})
+      expect(public_message.cooked).not_to include(%{data-id="#{private_channel.id}"})
+
+      private_channel.update!(slug: "renamed-vault")
+      HashtagRemapper.new(
+        type: "channel",
+        record_id: private_channel.id,
+        old_ref: "vault",
+        new_ref: "renamed-vault",
+      ).remap!
+
+      expect(public_post.reload.raw).to eq("Guess #vault here.")
+      expect(public_message.reload.message).to eq("Guess #vault here.")
+      expect(private_message.reload.message).to eq("See #renamed-vault here.")
     end
   end
 end

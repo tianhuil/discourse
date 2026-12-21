@@ -162,8 +162,13 @@ module Chat
     end
 
     def enqueue_channel_hashtag_remap
+      return if !public_channel?
+
       old_ref = slug_before_last_save
-      return if old_ref.blank? || old_ref.casecmp?(slug.to_s)
+      if old_ref.blank? ||
+           HashtagRemapper.same_ref?(old_ref, slug.to_s, type: Chat::ChannelHashtagDataSource.type)
+        return
+      end
 
       HashtagRemapper.enqueue([{ type: Chat::ChannelHashtagDataSource.type, id:, old_ref: }])
     end

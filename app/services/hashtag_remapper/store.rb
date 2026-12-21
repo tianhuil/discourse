@@ -5,6 +5,7 @@ class HashtagRemapper
     def self.key = raise(NotImplementedError)
     def self.relation = raise(NotImplementedError)
     def self.raw_column = raise(NotImplementedError)
+    def self.cooked? = true
     def self.cooked(record) = nil
     def self.cook_options(record) = {}
     def self.hashtag_context = nil

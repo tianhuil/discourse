@@ -1,12 +1,26 @@
 # frozen_string_literal: true
 
 RSpec.describe HashtagRemapper do
-  def remap(type:, record:, old_ref:, new_ref:, rewritten: Set.new)
-    described_class.new(type:, record_id: record.id, old_ref:, new_ref:, rewritten:).remap!
+  def remap(type:, record:, old_ref:, new_ref:, claims_by_record: nil, retain_claims_for: nil)
+    described_class.new(
+      type:,
+      record_id: record.id,
+      old_ref:,
+      new_ref:,
+      claims_by_record:,
+      retain_claims_for:,
+    ).remap!
   end
 
-  def remap_tag(tag, old_ref, rewritten: Set.new)
-    remap(type: "tag", record: tag, old_ref:, new_ref: tag.name, rewritten:)
+  def remap_tag(tag, old_ref, claims_by_record: nil, retain_claims_for: nil)
+    remap(
+      type: "tag",
+      record: tag,
+      old_ref:,
+      new_ref: tag.name,
+      claims_by_record:,
+      retain_claims_for:,
+    )
   end
 
   describe "posts" do
@@ -230,18 +244,75 @@ RSpec.describe HashtagRemapper do
       post = create_post(raw: "See #support and #support:bucks.")
 
       parent.update!(slug: "help")
-      rewritten = Set.new
+      claims_by_record = {}
 
-      remap(type: "category", record: parent, old_ref: "support", new_ref: "help", rewritten:)
+      remap(
+        type: "category",
+        record: parent,
+        old_ref: "support",
+        new_ref: "help",
+        claims_by_record:,
+        retain_claims_for: Set["support:bucks", "support:bucks::category"],
+      )
       remap(
         type: "category",
         record: child,
         old_ref: "support:bucks",
         new_ref: "help:bucks",
-        rewritten:,
+        claims_by_record:,
       )
 
       expect(post.reload.raw).to eq("See #help and #help:bucks.")
+    end
+
+    it "rewrites legacy mixed-case explicit tag references when a category owns the bare slug" do
+      category = Fabricate(:category, slug: "support", name: "Support")
+      tag = Fabricate(:tag, name: "support")
+      legacy_post = create_post(raw: "Check #support and #SUPPORT::tag.")
+      legacy_post.update_column(
+        :cooked,
+        legacy_post.cooked.sub('data-ref="support::tag"', 'data-ref="support"'),
+      )
+
+      tag.update!(name: "advice")
+      remap_tag(tag, "support")
+
+      expect(legacy_post.reload.raw).to eq("Check #support and #advice::tag.")
+      expect(legacy_post.cooked).to include(%{data-type="category"}, %{data-id="#{category.id}"})
+      expect(legacy_post.cooked).to include(%{data-type="tag"}, %{data-id="#{tag.id}"})
+    end
+
+    it "keeps distinct Unicode tags separate while matching ASCII-mode category aliases" do
+      SiteSetting.slug_generation_method = "ascii"
+      eszett_tag = Fabricate(:tag, name: "fußball")
+      ss_tag = Fabricate(:tag, name: "fussball")
+      tag_post = create_post(raw: "Compare #fußball and #fussball::tag.")
+
+      eszett_tag.update!(name: "sport")
+      remap_tag(eszett_tag, "fußball")
+
+      expect(tag_post.reload.raw).to eq("Compare #sport and #fussball::tag.")
+
+      cat = Fabricate(:category, name: "Fussball", slug: "fussball")
+      competing_tag = Fabricate(:tag, name: "fußball")
+      cat_post = create_post(raw: "Category #fussball and #fußball and #fußball::tag.")
+      expect(cat_post.cooked).to include(%{data-type="category"}, %{data-id="#{cat.id}"})
+
+      cat.update!(slug: "athletics")
+      remap(type: "category", record: cat, old_ref: "fussball", new_ref: "athletics")
+
+      expect(cat_post.reload.raw).to eq("Category #athletics and #athletics and #fußball::tag.")
+      expect(cat_post.cooked).to include(%{data-id="#{competing_tag.id}"})
+    end
+
+    it "does not rewrite invalid uppercase type suffixes when renaming a tag" do
+      tag = Fabricate(:tag, name: "support")
+      post = create_post(raw: "Valid #support::tag and invalid #support::TAG.")
+
+      tag.update!(name: "advice")
+      remap_tag(tag, "support")
+
+      expect(post.reload.raw).to eq("Valid #advice::tag and invalid #support::TAG.")
     end
   end
 
@@ -315,7 +386,7 @@ RSpec.describe HashtagRemapper do
       expect(localization.reload.description).to eq("Voir #help.")
     end
 
-    it "rewrites only the suffixed form in a store that does not keep cooked" do
+    it "leaves a store without cooked content alone" do
       category = Fabricate(:category)
       localization =
         Fabricate(
@@ -327,7 +398,7 @@ RSpec.describe HashtagRemapper do
 
       rename_and_remap
 
-      expect(localization.reload.description).to eq("Voir #support et #help::tag.")
+      expect(localization.reload.description).to eq("Voir #support et #support::tag.")
     end
   end
 end
