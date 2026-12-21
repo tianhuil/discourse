@@ -3803,6 +3803,29 @@ RSpec.describe Search do
       results = Search.execute("In:TaGgEd")
       expect(results.posts.length).to eq(1)
     end
+
+    it "treats topics with only hidden tags as untagged for non-permitted viewers" do
+      SiteSetting.tagging_enabled = true
+      viewer = Fabricate(:user)
+      staff_group = Fabricate(:group)
+      hidden_tag = Fabricate(:tag, name: "search-hidden-tag")
+      Fabricate(
+        :tag_group,
+        tags: [hidden_tag],
+        permissions: {
+          staff_group.name => TagGroupPermission.permission_types[:full],
+        },
+      )
+      topic = Fabricate(:topic, tags: [hidden_tag])
+      post = Fabricate(:post, topic:, raw: "uniquehiddenmarkerpost content")
+
+      tagged = Search.execute("uniquehiddenmarkerpost in:tagged", guardian: Guardian.new(viewer))
+      untagged =
+        Search.execute("uniquehiddenmarkerpost in:untagged", guardian: Guardian.new(viewer))
+
+      expect(tagged.posts.map(&:id)).not_to include(post.id)
+      expect(untagged.posts.map(&:id)).to include(post.id)
+    end
   end
 
   describe "in:untagged" do
