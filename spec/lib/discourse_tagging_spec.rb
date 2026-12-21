@@ -116,6 +116,20 @@ RSpec.describe DiscourseTagging do
         expect(DiscourseTagging.visible_tags(admin_guardian)).to include(admin_only_tag)
       end
     end
+
+    it "excludes synonyms whose target tag is hidden or restricted to an inaccessible category" do
+      hidden_synonym = Fabricate(:tag, name: "secret-alias", target_tag: tag3)
+      private_category = Fabricate(:private_category, group: Fabricate(:group))
+      private_cat_tag = Fabricate(:tag, name: "private-cat-tag")
+      private_cat_synonym = Fabricate(:tag, name: "private-cat-alias", target_tag: private_cat_tag)
+      CategoryTag.create!(category: private_category, tag: private_cat_tag)
+
+      expect(DiscourseTagging.visible_tags(guardian2)).not_to include(
+        hidden_synonym,
+        private_cat_synonym,
+      )
+      expect(DiscourseTagging.hidden_tag_names(guardian2)).to include(hidden_synonym.name)
+    end
   end
 
   describe ".filter_visible_in_accessible_categories" do
@@ -1913,6 +1927,17 @@ RSpec.describe DiscourseTagging do
         expect(valid).to eq(true)
         expect(topic.errors[:base]).to be_empty
         expect_same_tag_names(topic.reload.tags, [tag1])
+      end
+
+      it "rejects a synonym of a hidden tag without revealing the target tag name" do
+        hidden_tag = Fabricate(:tag, name: "secret-staff-target")
+        hidden_synonym = Fabricate(:tag, name: "secret-staff-alias", target_tag: hidden_tag)
+        Fabricate(:tag_group, tags: [hidden_tag], permissions: { "staff" => :full })
+
+        valid =
+          DiscourseTagging.tag_topic_by_names(topic, Guardian.new(user), [hidden_synonym.name])
+        expect(valid).to eq(false)
+        expect(topic.errors.full_messages.join).not_to include(hidden_tag.name)
       end
     end
   end

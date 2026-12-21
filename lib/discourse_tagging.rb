@@ -513,6 +513,42 @@ module DiscourseTagging
     end
   end
 
+  def self.resolve_visible_synonyms(tag_names, guardian)
+    names = Array(tag_names).compact
+    return [], [] if names.empty?
+
+    synonyms =
+      Tag
+        .where_name(names)
+        .where.not(target_tag_id: nil)
+        .includes(:target_tag)
+        .index_by { |tag| tag.name.downcase }
+    return names.uniq, [] if synonyms.empty?
+
+    check_ids = synonyms.values.flat_map { |tag| [tag.id, tag.target_tag_id] }.compact.uniq
+    visible_ids =
+      if guardian&.is_admin?
+        check_ids.to_set
+      else
+        visible_tags(guardian).where(id: check_ids).pluck(:id).to_set
+      end
+
+    resolved = []
+    inaccessible = []
+    names.each do |name|
+      synonym = synonyms[name.downcase]
+      if synonym.nil?
+        resolved << name
+      elsif visible_ids.include?(synonym.id) && visible_ids.include?(synonym.target_tag_id)
+        resolved << (synonym.target_tag&.name || name)
+      else
+        inaccessible << name
+      end
+    end
+
+    [resolved.uniq, inaccessible.uniq]
+  end
+
   def self.visible_tags(guardian)
     return Tag.all if guardian&.is_admin?
 
@@ -523,6 +559,13 @@ module DiscourseTagging
   end
 
   def self.visible_tags_for_groups(group_ids:, category_ids:)
+    base_visible = base_visible_tags_for_groups(group_ids:, category_ids:)
+    base_visible.where(
+      "tags.target_tag_id IS NULL OR tags.target_tag_id IN (#{base_visible.select(:id).to_sql})",
+    )
+  end
+
+  def self.base_visible_tags_for_groups(group_ids:, category_ids:)
     permitted =
       Tag
         .where.not(id: TagGroupMembership.joins(tag_group: :tag_group_permissions).select(:tag_id))
@@ -538,6 +581,7 @@ module DiscourseTagging
 
     filter_visible_in_accessible_categories(permitted, category_ids:)
   end
+  private_class_method :base_visible_tags_for_groups
 
   def self.visible_tag_ids_resolving_synonyms(tag_names, guardian = nil)
     tag_ids =
@@ -595,15 +639,17 @@ module DiscourseTagging
       Tag.none
     else
       # Hidden tags have at least one TagGroupPermission but must not have any for permitted groups
-      Tag
-        .where(id: TagGroupMembership.joins(tag_group: :tag_group_permissions).select(:tag_id))
-        .where.not(
-          id:
-            TagGroupPermission
-              .joins(tag_group: :tag_group_memberships)
-              .where(group_id: permitted_group_ids_query(guardian))
-              .select("tag_group_memberships.tag_id"),
-        )
+      base_hidden =
+        Tag
+          .where(id: TagGroupMembership.joins(tag_group: :tag_group_permissions).select(:tag_id))
+          .where.not(
+            id:
+              TagGroupPermission
+                .joins(tag_group: :tag_group_memberships)
+                .where(group_id: permitted_group_ids_query(guardian))
+                .select("tag_group_memberships.tag_id"),
+          )
+      Tag.where(id: base_hidden.select(:id)).or(Tag.where(target_tag_id: base_hidden.select(:id)))
     end
   end
 

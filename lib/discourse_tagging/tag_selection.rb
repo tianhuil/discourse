@@ -34,17 +34,7 @@ module DiscourseTagging
     end
 
     def submitted_tag_names
-      @submitted_tag_names ||=
-        begin
-          names = DiscourseTagging.tags_for_saving(input_names, guardian) || []
-          synonyms =
-            Tag
-              .where_name(names)
-              .where.not(target_tag_id: nil)
-              .includes(:target_tag)
-              .index_by(&:name)
-          names.map { |name| synonyms[name]&.target_tag&.name || name }.uniq
-        end
+      resolved_submission[0]
     end
 
     def missing_parent_tags
@@ -90,6 +80,18 @@ module DiscourseTagging
 
     attr_reader :topic, :guardian, :category
 
+    def resolved_submission
+      @resolved_submission ||=
+        begin
+          names = DiscourseTagging.tags_for_saving(input_names, guardian) || []
+          DiscourseTagging.resolve_visible_synonyms(names, guardian)
+        end
+    end
+
+    def inaccessible_synonym_names
+      resolved_submission[1]
+    end
+
     def input_names
       return @input if @input.blank? || @input.first.is_a?(String)
 
@@ -110,6 +112,14 @@ module DiscourseTagging
     def permitted?
       unless guardian.can_tag?(topic)
         topic.errors.add(:base, I18n.t("tags.user_not_permitted"))
+        return false
+      end
+
+      if inaccessible_synonym_names.present?
+        topic.errors.add(
+          :base,
+          I18n.t("tags.forbidden.invalid", count: inaccessible_synonym_names.size),
+        )
         return false
       end
 

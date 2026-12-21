@@ -910,6 +910,26 @@ RSpec.describe TagsController do
       get "/tag/test.json?tags[0]=nada"
       expect(response.status).to eq(200)
     end
+
+    it "returns 404 without redirecting for a synonym of a hidden or restricted category tag" do
+      hidden_target = Fabricate(:tag, name: "hidden-target")
+      hidden_synonym = Fabricate(:tag, name: "hidden-syn", target_tag: hidden_target)
+      Fabricate(:tag_group, tags: [hidden_target], permissions: { "staff" => :full })
+
+      private_category = Fabricate(:private_category, group: Fabricate(:group))
+      cat_target = Fabricate(:tag, name: "cat-target")
+      cat_synonym = Fabricate(:tag, name: "cat-syn", target_tag: cat_target)
+      CategoryTag.create!(category: private_category, tag: cat_target)
+
+      sign_in(user)
+      [hidden_synonym, cat_synonym].each do |synonym|
+        get "/tag/#{synonym.name}"
+        expect(response.status).to eq(404)
+
+        get "/tag/#{synonym.slug}/#{synonym.id}.json"
+        expect(response.status).to eq(404)
+      end
+    end
   end
 
   describe "category_noindex modifier" do
@@ -1211,6 +1231,16 @@ RSpec.describe TagsController do
           )
         end
       end
+    end
+
+    it "returns 404 for a synonym whose target tag is hidden" do
+      hidden_target = Fabricate(:tag, name: "info-hidden-target")
+      hidden_synonym = Fabricate(:tag, name: "info-hidden-syn", target_tag: hidden_target)
+      Fabricate(:tag_group, tags: [hidden_target], permissions: { "staff" => :full })
+
+      sign_in(user)
+      get "/tag/#{hidden_synonym.id}/info.json"
+      expect(response.status).to eq(404)
     end
   end
 
@@ -3107,6 +3137,21 @@ RSpec.describe TagsController do
       tag_user = user.tag_users.last
 
       expect(tag_user.notification_level).to eq(NotificationLevels.all[:muted])
+    end
+
+    it "returns 404 for a synonym whose target tag is hidden" do
+      hidden_target = Fabricate(:tag, name: "notif-hidden-target")
+      hidden_synonym = Fabricate(:tag, name: "notif-hidden-syn", target_tag: hidden_target)
+      Fabricate(:tag_group, tags: [hidden_target], permissions: { "staff" => :full })
+
+      sign_in(user)
+      put "/tag/#{hidden_synonym.id}/notifications.json",
+          params: {
+            tag_notification: {
+              notification_level: 3,
+            },
+          }
+      expect(response.status).to eq(404)
     end
   end
 
