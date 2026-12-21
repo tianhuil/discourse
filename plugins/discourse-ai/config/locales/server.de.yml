@@ -74,7 +74,7 @@ de:
     ai_ask_ai_report_agent: "Agent, der verwendet wird, um die Fragen der Benutzer in Ask-AI-Dashboard-Berichten zu gruppieren."
     ai_ask_ai_report_exclude_groups: "Schließt Fragen von Mitgliedern dieser Gruppen aus neuen Ask-AI-Berichten aus. Leer lassen, um alle einzubeziehen."
     ai_ask_ai_report_max_asks: "Maximale Anzahl an Fragen, die pro Bericht analysiert werden. Es werden alle Fragen im ausgewählten Zeitraum oder die neuesten Fragen bis zu diesem Limit verwendet, je nachdem, was weniger ist. Größere Berichte benötigen mehr Modellkontext und können höhere Kosten verursachen."
-    ai_ask_ai_report_recipient_groups: "Gruppen, die automatische wöchentliche Bericht-PNs erhalten und in manuelle Bericht-PNs aufgenommen werden können. Berichte enthalten Fragen von Benutzern. Leer lassen, damit automatische Berichte nur im Dashboard verfügbar sind."
+    ai_ask_ai_report_recipient_groups: "Gruppen, die automatische wöchentliche Bericht-PN erhalten und in manuelle Bericht-PN aufgenommen werden können. Berichte enthalten Fragen von Benutzern. Leer lassen, damit automatische Berichte nur im Dashboard verfügbar sind."
     discourse_ai_enabled: "Aktiviere das Discourse-KI-Plug-in."
     enable_ai_bot_starred_conversations: "Ermögliche es Benutzern, Unterhaltungen mit KI-Bots mit einem Sternchen zu markieren und diese in einem dazugehörigen Bereich in der Seitenleiste anzuzeigen."
     ai_default_llm_model: "Das Standard-Sprachmodell für KI-Funktionen und Agenten, die kein eigenes festlegen"
@@ -241,7 +241,7 @@ de:
       description: "Dieser Bericht enthält eine Stimmungsanalyse für Beiträge, gruppiert nach Kategorie, mit positiven, negativen und neutralen Bewertungen für jeden Beitrag und jede Kategorie."
     overall_sentiment:
       title: "Allgemeine Stimmung"
-      description: "Das Diagramm zeigt die Anzahl positiver Beiträge abzüglich der Anzahl negativer Beiträge pro Tag. Beiträge zählen als positiv oder negativ, wenn ihr jeweiliger Wert den Schwellenwert überschreitet. Neutrale Beiträge und persönliche Nachrichten (PNs) werden ausgeschlossen. Die Werte stammen vom ausgewählten Backend für die Stimmungsklassifizierung."
+      description: "Das Diagramm zeigt die Anzahl positiver Beiträge abzüglich der Anzahl negativer Beiträge pro Tag. Beiträge zählen als positiv oder negativ, wenn ihr jeweiliger Wert den Schwellenwert überschreitet. Neutrale Beiträge und persönliche Nachrichten (PN) werden ausgeschlossen. Die Werte stammen vom ausgewählten Backend für die Stimmungsklassifizierung."
       xaxis: "Positiv (%)"
       yaxis: "Datum"
     emotion_admiration:
