@@ -1915,6 +1915,68 @@ RSpec.describe DiscourseTagging do
         expect_same_tag_names(topic.reload.tags, [tag1])
       end
     end
+
+    it "redacts hidden tag names in restricted, one-per-topic, required-group, and category errors" do
+      hidden_tag = Fabricate(:tag, name: "secret-staff")
+      Fabricate(:tag_group, tags: [hidden_tag], permissions: { "staff" => :full })
+
+      topic = Fabricate(:topic, user:)
+      expect(DiscourseTagging.tag_topic_by_names(topic, guardian, [hidden_tag.name])).to eq(false)
+      expect(topic.errors.full_messages.join).to eq(
+        I18n.t("tags.restricted_tag_disallowed_without_names"),
+      )
+
+      hidden_exclusive = Fabricate(:tag, name: "secret-exclusive")
+      public_group = Fabricate(:tag_group, tags: [tag1], permissions: { "everyone" => :full })
+      Fabricate(:category, allowed_tag_groups: [public_group.name])
+      exclusive_group =
+        Fabricate(
+          :tag_group,
+          one_per_topic: true,
+          tags: [hidden_exclusive, tag1],
+          permissions: {
+            "staff" => :full,
+          },
+        )
+      topic2 = Fabricate(:topic, user:, tags: [hidden_exclusive])
+      expect(DiscourseTagging.tag_topic_by_names(topic2, Guardian.new(user), [tag1.name])).to eq(
+        false,
+      )
+      expect(topic2.errors.full_messages.join).to eq(
+        I18n.t("tags.limited_to_one_tag_from_group_without_names"),
+      )
+      expect(topic2.errors.full_messages.join).not_to include(hidden_exclusive.name)
+
+      category =
+        Fabricate(
+          :category,
+          category_required_tag_groups: [
+            CategoryRequiredTagGroup.new(tag_group: exclusive_group, min_count: 1),
+          ],
+        )
+      topic3 = Fabricate(:topic, user:, category:)
+      expect(DiscourseTagging.tag_topic_by_names(topic3, Guardian.new(user), [tag2.name])).to eq(
+        false,
+      )
+      expect(topic3.errors.full_messages.join).to eq(I18n.t("tags.minimum_required_tags", count: 1))
+      expect(topic3.errors.full_messages.join).not_to include(
+        hidden_exclusive.name,
+        exclusive_group.name,
+      )
+
+      restricted_cat = Fabricate(:category, allowed_tags: [tag1.name], allow_global_tags: false)
+      topic4 = Fabricate(:topic, user:, tags: [hidden_tag])
+      expect(
+        DiscourseTagging.validate_category_restricted_tags(
+          guardian,
+          topic4,
+          restricted_cat,
+          [hidden_tag.name],
+        ),
+      ).to eq(false)
+      expect(topic4.errors.full_messages.join).to eq(I18n.t("tags.forbidden.invalid", count: 1))
+      expect(topic4.errors.full_messages.join).not_to include(hidden_tag.name)
+    end
   end
 
   describe ".tag_topic" do

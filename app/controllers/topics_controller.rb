@@ -1431,13 +1431,8 @@ class TopicsController < ApplicationController
             since: "2026.01",
             drop_from: "2026.07",
           )
-          incoming.reject(&:empty?)
-        else
-          ids = incoming.filter_map { |t| t[:id]&.to_i }
-          names = incoming.filter_map { |t| t[:id].blank? && t[:name].presence }
-          names += Tag.visible(guardian).where(id: ids).pluck(:name) if ids.present?
-          names
         end
+        DiscourseTagging.resolve_tag_input_names(incoming, guardian)
       elsif params.has_key?(:tags)
         []
       else
